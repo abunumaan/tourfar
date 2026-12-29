@@ -1,0 +1,18 @@
+# Build from the repository root: docker build -f infra/Dockerfile.api -t iqa-api:stage7 .
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+COPY . .
+RUN pnpm install --no-frozen-lockfile
+RUN pnpm --filter @iqa/database exec prisma generate --schema=prisma/schema.prisma
+RUN pnpm --filter @iqa/api build
+
+FROM node:20-bookworm-slim AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+COPY --from=build /app /app
+RUN chown -R node:node /app
+USER node
+EXPOSE 4000
+CMD ["pnpm", "--filter", "@iqa/api", "start"]

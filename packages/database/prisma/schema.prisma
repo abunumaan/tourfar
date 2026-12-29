@@ -1,0 +1,276 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  SCHOOL_ADMIN
+  EXAM_OFFICER
+  TEACHER
+  STUDENT
+}
+
+enum ExamStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  AUTO_SUBMITTED
+  VOIDED
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+enum SyncStatus {
+  PENDING
+  PROCESSING
+  SYNCED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String?  @unique
+  username     String   @unique
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  student      Student?
+  createdExams Exam[]   @relation("ExamCreator")
+}
+
+model Student {
+  id          String   @id @default(uuid()) @db.Uuid
+  admissionNo String   @unique
+  firstName   String
+  lastName    String
+  otherNames  String?
+  email       String?
+  classId     String   @db.Uuid
+  userId      String?  @unique @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User?    @relation(fields: [userId], references: [id])
+  schoolClass SchoolClass @relation(fields: [classId], references: [id])
+  guardians   StudentGuardian[]
+  attempts    ExamAttempt[]
+}
+
+model Guardian {
+  id         String @id @default(uuid()) @db.Uuid
+  fullName   String
+  email      String
+  phone      String?
+  students   StudentGuardian[]
+}
+
+model StudentGuardian {
+  studentId  String @db.Uuid
+  guardianId String @db.Uuid
+  relationship String?
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian   Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  @@id([studentId, guardianId])
+}
+
+model SchoolClass {
+  id        String @id @default(uuid()) @db.Uuid
+  name      String
+  level     String?
+  students  Student[]
+  exams     Exam[]
+  @@unique([name, level])
+}
+
+model Subject {
+  id        String @id @default(uuid()) @db.Uuid
+  code      String @unique
+  name      String
+  questions Question[]
+  exams     Exam[]
+}
+
+model Question {
+  id          String @id @default(uuid()) @db.Uuid
+  subjectId   String @db.Uuid
+  type        QuestionType
+  prompt      String
+  explanation String?
+  topic       String?
+  marks       Decimal @default(1) @db.Decimal(8,2)
+  options     Json?
+  correctAnswer Json
+  isActive    Boolean @default(true)
+  version     Int @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  subject     Subject @relation(fields: [subjectId], references: [id])
+  examItems   ExamQuestion[]
+}
+
+model Exam {
+  id              String @id @default(uuid()) @db.Uuid
+  title           String
+  instructions    String?
+  subjectId       String @db.Uuid
+  classId         String @db.Uuid
+  durationMinutes Int
+  totalMarks      Decimal @db.Decimal(8,2)
+  startsAt        DateTime
+  endsAt          DateTime
+  status          ExamStatus @default(DRAFT)
+  shuffleQuestions Boolean @default(false)
+  shuffleOptions   Boolean @default(false)
+  createdById     String @db.Uuid
+  version         Int @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  subject         Subject @relation(fields: [subjectId], references: [id])
+  schoolClass     SchoolClass @relation(fields: [classId], references: [id])
+  createdBy       User @relation("ExamCreator", fields: [createdById], references: [id])
+  questions       ExamQuestion[]
+  attempts        ExamAttempt[]
+}
+
+model ExamQuestion {
+  examId     String @db.Uuid
+  questionId String @db.Uuid
+  position   Int
+  marks      Decimal @db.Decimal(8,2)
+  exam       Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  question   Question @relation(fields: [questionId], references: [id])
+  @@id([examId, questionId])
+  @@unique([examId, position])
+}
+
+model ExamAttempt {
+  id             String @id @default(uuid()) @db.Uuid
+  examId         String @db.Uuid
+  studentId      String @db.Uuid
+  originServerId String
+  status         AttemptStatus @default(IN_PROGRESS)
+  startedAt      DateTime @default(now())
+  submittedAt    DateTime?
+  score          Decimal? @db.Decimal(8,2)
+  percentage     Decimal? @db.Decimal(5,2)
+  resultReleased Boolean @default(false)
+  version        Int @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  exam           Exam @relation(fields: [examId], references: [id])
+  student        Student @relation(fields: [studentId], references: [id])
+  answers        AttemptAnswer[]
+  @@unique([examId, studentId])
+  @@index([originServerId, status])
+  @@index([studentId, status])
+}
+
+model AttemptAnswer {
+  id          String @id @default(uuid()) @db.Uuid
+  attemptId   String @db.Uuid
+  questionId  String @db.Uuid
+  answer      Json
+  savedAt     DateTime @default(now())
+  version     Int @default(1)
+  attempt     ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  @@unique([attemptId, questionId])
+}
+
+model SyncOutbox {
+  id             String @id @default(uuid()) @db.Uuid
+  eventType      String
+  entityType     String
+  entityId       String @db.Uuid
+  originServerId String
+  entityVersion  Int
+  payload        Json
+  status         SyncStatus @default(PENDING)
+  attempts       Int @default(0)
+  nextAttemptAt  DateTime @default(now())
+  lastError      String?
+  createdAt      DateTime @default(now())
+  syncedAt       DateTime?
+  @@index([status, nextAttemptAt])
+  @@unique([originServerId, entityType, entityId, entityVersion])
+}
+
+model EmailDelivery {
+  id          String @id @default(uuid()) @db.Uuid
+  attemptId   String @db.Uuid
+  recipient   String
+  recipientType String
+  status      String @default("QUEUED")
+  providerId  String?
+  lastError   String?
+  sentAt      DateTime?
+  createdAt   DateTime @default(now())
+  @@index([status, createdAt])
+}
+
+
+model AcademicSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  startsAt  DateTime
+  endsAt    DateTime
+  isCurrent Boolean  @default(false)
+  terms     SchoolTerm[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SchoolTerm {
+  id        String   @id @default(uuid()) @db.Uuid
+  sessionId String   @db.Uuid
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  isCurrent Boolean  @default(false)
+  session   AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([sessionId, name])
+}
+
+
+model SyncInbox {
+  id             String   @id @default(uuid()) @db.Uuid
+  eventId        String   @unique @db.Uuid
+  originServerId String
+  eventType      String
+  entityType     String
+  entityId       String @db.Uuid
+  entityVersion  Int
+  occurredAt     DateTime
+  payload        Json
+  receivedAt     DateTime @default(now())
+  processedAt    DateTime?
+  processingError String?
+  @@index([processedAt, receivedAt])
+  @@index([originServerId, entityType, entityId])
+}
+
+model SyncCursor {
+  id           String   @id
+  lastPulledAt DateTime @default("1970-01-01T00:00:00.000Z")
+  updatedAt    DateTime @updatedAt
+}

@@ -1,0 +1,12 @@
+{
+  "name": "iqa-hybrid-cbt",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @iqa/api --filter @iqa/web dev",
+    "db:generate": "pnpm --filter @iqa/database prisma generate",
+    "db:migrate": "pnpm --filter @iqa/database prisma migrate dev",
+    "build": "pnpm --recursive build"
+  },
+  "devDependencies": { "typescript": "^5.7.3" }
+}
